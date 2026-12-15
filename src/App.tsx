@@ -1,5 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { isMintAddressFormat } from "./mintValidation.js";
+import type { QuickScanResult } from "./domain/intelligence";
+import PageHeader from "./components/PageHeader";
+import { demoQuickScanService } from "./services/quickScanService.js";
+import WatchlistPage from "./pages/WatchlistPage";
 
 type Page =
   | "Overview"
@@ -13,7 +17,29 @@ type Page =
   | "Historical Analysis"
   | "Settings";
 
-type ScanState = "idle" | "loading" | "complete" | "invalid";
+type ScanState = "idle" | "loading" | "complete" | "invalid" | "failed";
+type TimeRange = "1H" | "24H" | "7D";
+
+const chartFixtures: Record<TimeRange, { change: string; axis: string[]; path: string; endY: number }> = {
+  "1H": {
+    change: "+0.34%",
+    axis: ["10:00", "10:15", "10:30", "10:45", "NOW"],
+    path: "M0 116 C30 102 45 125 76 108 S120 88 150 100 S198 118 226 91 S268 97 300 82 S344 104 374 76 S420 89 450 63 S493 82 524 69 S565 43 600 57 S640 74 674 48 S720 61 760 34",
+    endY: 34,
+  },
+  "24H": {
+    change: "+2.41%",
+    axis: ["00:00", "06:00", "12:00", "18:00", "NOW"],
+    path: "M0 128 C24 122 32 132 55 119 S90 103 110 112 S145 125 165 102 S196 98 220 107 S250 88 275 95 S310 105 330 78 S360 86 382 70 S416 85 436 68 S465 72 488 58 S524 66 542 46 S574 56 597 43 S625 50 646 30 S680 42 699 24 S735 37 760 15",
+    endY: 15,
+  },
+  "7D": {
+    change: "−1.82%",
+    axis: ["MON", "TUE", "WED", "THU", "NOW"],
+    path: "M0 38 C28 53 45 27 76 46 S118 56 150 40 S190 60 220 67 S260 50 290 76 S330 60 360 83 S405 72 435 96 S475 77 505 106 S548 92 580 120 S620 95 650 113 S710 105 760 134",
+    endY: 134,
+  },
+};
 
 const navItems: { label: Page; icon: string; group: "workspace" | "research" | "system" }[] = [
   { label: "Overview", icon: "◫", group: "workspace" },
@@ -36,12 +62,20 @@ function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [mint, setMint] = useState("");
+  const [scanResult, setScanResult] = useState<QuickScanResult | null>(null);
   const [scanState, setScanState] = useState<ScanState>("idle");
-  const [timeRange, setTimeRange] = useState("24H");
+  const [scanError, setScanError] = useState("");
+  const [timeRange, setTimeRange] = useState<TimeRange>("24H");
   const [toast, setToast] = useState("");
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [commandIndex, setCommandIndex] = useState(0);
+  const scanController = useRef<AbortController | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const commandInput = useRef<HTMLInputElement>(null);
+  const mobileNavTrigger = useRef<HTMLButtonElement>(null);
+  const mobileNavClose = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   const filteredNav = useMemo(
     () =>
@@ -62,8 +96,9 @@ function App() {
   function runCommand(index: number) {
     if (mintCommandAvailable) {
       if (index === 0) {
-        setMint(commandQuery.trim());
+        updateMint(commandQuery.trim());
         setCommandOpen(false);
+        setCommandQuery("");
         selectPage("Quick Scan");
         return;
       }
@@ -81,17 +116,73 @@ function App() {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setCommandOpen((open) => !open);
+        if (commandOpen) setCommandOpen(false);
+        else openCommandPalette();
       }
-      if (event.key === "Escape") setCommandOpen(false);
+      if (event.key === "Escape") {
+        setCommandOpen(false);
+        setMobileNavOpen(false);
+      }
+      if (mobileNavOpen && event.key === "Tab") {
+        const focusable = [
+          mobileNavClose.current,
+          ...Array.from(document.querySelectorAll<HTMLElement>(
+            "#primary-navigation button:not([disabled]), #primary-navigation input:not([disabled])",
+          )),
+        ].filter((element): element is HTMLElement => Boolean(element?.getClientRects().length));
+        const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
+        const nextIndex = event.shiftKey
+          ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
+          : (currentIndex === -1 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1);
+        event.preventDefault();
+        focusable[nextIndex]?.focus();
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [commandOpen, mobileNavOpen]);
+
+  useEffect(() => {
+    if (!commandOpen) return;
+    const focusTarget = previousFocus.current;
+    commandInput.current?.focus();
+    return () => {
+      if (focusTarget?.isConnected) focusTarget.focus();
+    };
+  }, [commandOpen]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const focusTarget = mobileNavTrigger.current;
+    mobileNavClose.current?.focus();
+    return () => {
+      if (focusTarget?.isConnected && focusTarget.getClientRects().length) focusTarget.focus();
+    };
+  }, [mobileNavOpen]);
+
+  useEffect(
+    () => () => {
+      scanController.current?.abort();
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
 
   function showToast(message: string) {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     setToast(message);
-    window.setTimeout(() => setToast(""), 2600);
+    toastTimer.current = window.setTimeout(() => {
+      setToast("");
+      toastTimer.current = null;
+    }, 2600);
+  }
+
+  function openCommandPalette() {
+    setMobileNavOpen(false);
+    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCommandQuery("");
+    setCommandIndex(0);
+    setCommandOpen(true);
   }
 
   function selectPage(next: Page) {
@@ -99,14 +190,46 @@ function App() {
     setMobileNavOpen(false);
   }
 
+  function updateMint(value: string) {
+    scanController.current?.abort();
+    scanController.current = null;
+    setMint(value);
+    setScanResult(null);
+    setScanError("");
+    setScanState("idle");
+  }
+
   function submitScan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    scanController.current?.abort();
+    scanController.current = null;
     if (!isMintAddressFormat(mint.trim())) {
+      setScanResult(null);
+      setScanError("");
       setScanState("invalid");
       return;
     }
+    const submittedMint = mint.trim();
+    const controller = new AbortController();
+    scanController.current = controller;
+    setScanResult(null);
+    setScanError("");
     setScanState("loading");
-    window.setTimeout(() => setScanState("complete"), 750);
+    void demoQuickScanService
+      .scan(submittedMint, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setScanResult(result);
+        setScanState("complete");
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setScanError(error instanceof Error ? error.message : "The scan could not be completed.");
+        setScanState("failed");
+      })
+      .finally(() => {
+        if (scanController.current === controller) scanController.current = null;
+      });
   }
 
   async function copyMint(value: string) {
@@ -124,10 +247,11 @@ function App() {
         <button
           className="mobile-backdrop"
           aria-label="Close navigation"
+          ref={mobileNavClose}
           onClick={() => setMobileNavOpen(false)}
         />
       )}
-      <aside className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
+      <aside id="primary-navigation" className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
             <span />
@@ -196,6 +320,7 @@ function App() {
                     className={`nav-item ${page === item.label ? "active" : ""}`}
                     key={item.label}
                     onClick={() => selectPage(item.label)}
+                    aria-label={item.label}
                     title={collapsed ? item.label : undefined}
                     aria-current={page === item.label ? "page" : undefined}
                   >
@@ -236,7 +361,10 @@ function App() {
           <div className="topbar-left">
             <button
               className="icon-button mobile-menu"
+              ref={mobileNavTrigger}
               aria-label="Open navigation"
+              aria-controls="primary-navigation"
+              aria-expanded={mobileNavOpen}
               onClick={() => setMobileNavOpen(true)}
             >
               ☰
@@ -244,10 +372,16 @@ function App() {
             <div className="breadcrumb"><span>MAXTECH</span><i>/</i><strong>{page.toUpperCase()}</strong></div>
           </div>
           <div className="topbar-right">
-            <button className="global-search" onClick={() => setCommandOpen(true)} aria-label="Open search and command palette">
+            <button className="global-search" onClick={openCommandPalette} aria-label="Open search and command palette">
               <span>⌕</span><span className="global-search-label">Search tokens or navigate</span><kbd>⌘ K</kbd>
             </button>
-            <div className="chain-status"><span className="status-dot demo-dot" /> SOLANA MAINNET <b>·</b> DEMO</div>
+            <div className="chain-status" aria-label="Solana Mainnet · demo">
+              <span className="status-dot demo-dot" aria-hidden="true" />
+              <span className="chain-network-name">SOLANA MAINNET</span>
+              <b className="chain-divider" aria-hidden="true">·</b>
+              <span className="chain-short" aria-hidden="true">SOL</span>
+              DEMO
+            </div>
             <button className="icon-button top-icon" aria-label="Notifications" onClick={() => showToast("No notifications in this demo")}>♧</button>
             <div className="top-avatar">S</div>
           </div>
@@ -259,16 +393,22 @@ function App() {
               timeRange={timeRange}
               setTimeRange={setTimeRange}
               onScan={() => selectPage("Quick Scan")}
-              onOpenToken={() => selectPage("Token Intelligence")}
+              onOpenWatchlist={() => selectPage("Watchlist")}
+              onOpenHistory={() => selectPage("Historical Analysis")}
             />
           ) : page === "Quick Scan" ? (
             <QuickScan
               mint={mint}
-              setMint={setMint}
+              onMintChange={updateMint}
+              onUseSample={() => updateMint(demoMint)}
               scanState={scanState}
+              result={scanResult}
+              scanError={scanError}
               onSubmit={submitScan}
               onCopy={copyMint}
             />
+          ) : page === "Watchlist" ? (
+            <WatchlistPage onStartScan={() => selectPage("Quick Scan")} />
           ) : page === "Token Intelligence" ? (
             <TokenIntelligence onScan={() => selectPage("Quick Scan")} onCopy={copyMint} />
           ) : (
@@ -278,11 +418,22 @@ function App() {
       </main>
       {commandOpen && (
         <div className="command-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setCommandOpen(false)}>
-          <section className="command-palette" role="dialog" aria-modal="true" aria-label="Search and navigate">
+          <section
+            className="command-palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Search and navigate"
+            onKeyDown={(event) => {
+              if (event.key === "Tab") {
+                event.preventDefault();
+                commandInput.current?.focus();
+              }
+            }}
+          >
             <div className="command-input-row">
               <span aria-hidden="true">⌕</span>
               <input
-                autoFocus
+                ref={commandInput}
                 value={commandQuery}
                 onChange={(event) => { setCommandQuery(event.target.value); setCommandIndex(0); }}
                 onKeyDown={(event) => {
@@ -329,39 +480,18 @@ function App() {
   );
 }
 
-function PageHeader({
-  eyebrow,
-  title,
-  description,
-  action,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="page-header">
-      <div>
-        <div className="eyebrow"><span className="eyebrow-mark" />{eyebrow}</div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action && <div className="page-header-action">{action}</div>}
-    </div>
-  );
-}
-
 function Overview({
   timeRange,
   setTimeRange,
   onScan,
-  onOpenToken,
+  onOpenWatchlist,
+  onOpenHistory,
 }: {
-  timeRange: string;
-  setTimeRange: (value: string) => void;
+  timeRange: TimeRange;
+  setTimeRange: (value: TimeRange) => void;
   onScan: () => void;
-  onOpenToken: () => void;
+  onOpenWatchlist: () => void;
+  onOpenHistory: () => void;
 }) {
   return (
     <>
@@ -391,21 +521,34 @@ function Overview({
               <div className="panel-kicker">MARKET CONTEXT <span className="demo-tag">DEMO</span></div>
               <h2>SOL activity</h2>
             </div>
-            <div className="segmented-control" aria-label="Chart time range">
-              {["1H", "24H", "7D"].map((range) => (
-                <button className={timeRange === range ? "selected" : ""} key={range} onClick={() => setTimeRange(range)}>{range}</button>
+            <div className="segmented-control" role="group" aria-label="Chart time range">
+              {(["1H", "24H", "7D"] as TimeRange[]).map((range) => (
+                <button
+                  className={timeRange === range ? "selected" : ""}
+                  aria-pressed={timeRange === range}
+                  key={range}
+                  onClick={() => setTimeRange(range)}
+                >
+                  {range}
+                </button>
               ))}
             </div>
           </div>
-          <div className="chart-summary"><strong>$184.26</strong><span className="positive">↗ 2.41%</span><small>Illustrative sample values</small></div>
-          <MarketChart />
-          <div className="chart-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>NOW</span></div>
+          <div className="chart-summary">
+            <strong>$184.26</strong>
+            <span className={chartFixtures[timeRange].change.startsWith("−") ? "negative" : "positive"}>
+              {chartFixtures[timeRange].change.startsWith("−") ? "↘" : "↗"} {chartFixtures[timeRange].change}
+            </span>
+            <small>Illustrative sample values</small>
+          </div>
+          <MarketChart timeRange={timeRange} />
+          <div className="chart-axis">{chartFixtures[timeRange].axis.map((label) => <span key={label}>{label}</span>)}</div>
         </div>
 
         <div className="panel activity-panel">
           <div className="panel-heading">
             <div><div className="panel-kicker">SIGNAL FEED</div><h2>Recent activity</h2></div>
-            <button className="text-button">View all <span>↗</span></button>
+            <button className="text-button" onClick={onOpenHistory}>View all <span>↗</span></button>
           </div>
           <ActivityRow symbol="◎" title="Token scan completed" subtitle="DEMO · 4 min ago" tag="PARTIAL" tone="warning" />
           <ActivityRow symbol="⌁" title="Provider status unavailable" subtitle="No source configured" tag="OFFLINE" tone="muted" />
@@ -419,19 +562,19 @@ function Overview({
         <div className="panel watch-panel">
           <div className="panel-heading">
             <div><div className="panel-kicker">YOUR RESEARCH</div><h2>Watchlist snapshot <span className="demo-tag">DEMO</span></h2></div>
-            <button className="text-button">Open watchlist <span>↗</span></button>
+            <button className="text-button" onClick={onOpenWatchlist}>Open watchlist <span>↗</span></button>
           </div>
           <div className="table-wrap">
             <table>
               <thead><tr><th>ASSET</th><th>MINT</th><th>LIQUIDITY</th><th>24H</th><th>DATA</th></tr></thead>
               <tbody>
-                <tr onClick={onOpenToken} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenToken()}>
+                <tr>
                   <td><span className="coin-icon coin-violet">N</span><span className="asset-name">NOVA <small>NOVA</small></span></td><td className="mono">8xQ…m2kP</td><td className="mono">$284.2K</td><td className="positive">+8.42%</td><td><span className="table-status partial">PARTIAL</span></td>
                 </tr>
-                <tr onClick={onOpenToken} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenToken()}>
+                <tr>
                   <td><span className="coin-icon coin-cyan">V</span><span className="asset-name">VOID <small>VOID</small></span></td><td className="mono">4tR…q7dA</td><td className="mono">$91.8K</td><td className="negative">−3.16%</td><td><span className="table-status stale">STALE</span></td>
                 </tr>
-                <tr onClick={onOpenToken} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onOpenToken()}>
+                <tr>
                   <td><span className="coin-icon coin-orange">X</span><span className="asset-name">XENITH <small>XEN</small></span></td><td className="mono">2bP…s5Lm</td><td className="mono">$1.04M</td><td className="positive">+1.07%</td><td><span className="table-status demo">DEMO</span></td>
                 </tr>
               </tbody>
@@ -466,9 +609,10 @@ function MetricCard({
   );
 }
 
-function MarketChart() {
+function MarketChart({ timeRange }: { timeRange: TimeRange }) {
+  const path = chartFixtures[timeRange].path;
   return (
-    <div className="chart-area" role="img" aria-label="Illustrative SOL activity chart using demo data">
+    <div className="chart-area" role="img" aria-label={`Illustrative ${timeRange} SOL activity chart using demo data`}>
       <div className="chart-gridline line-one"><span>$186</span></div>
       <div className="chart-gridline line-two"><span>$183</span></div>
       <div className="chart-gridline line-three"><span>$180</span></div>
@@ -479,9 +623,9 @@ function MarketChart() {
             <stop offset="100%" stopColor="#48e5ff" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <path className="chart-fill" d="M0 128 C24 122 32 132 55 119 S90 103 110 112 S145 125 165 102 S196 98 220 107 S250 88 275 95 S310 105 330 78 S360 86 382 70 S416 85 436 68 S465 72 488 58 S524 66 542 46 S574 56 597 43 S625 50 646 30 S680 42 699 24 S735 37 760 15 V178 H0Z" />
-        <path className="chart-line" d="M0 128 C24 122 32 132 55 119 S90 103 110 112 S145 125 165 102 S196 98 220 107 S250 88 275 95 S310 105 330 78 S360 86 382 70 S416 85 436 68 S465 72 488 58 S524 66 542 46 S574 56 597 43 S625 50 646 30 S680 42 699 24 S735 37 760 15" />
-        <circle cx="760" cy="15" r="4" className="chart-point" />
+        <path className="chart-fill" d={`${path} V178 H0Z`} />
+        <path className="chart-line" d={path} />
+        <circle cx="760" cy={chartFixtures[timeRange].endY} r="4" className="chart-point" />
       </svg>
     </div>
   );
@@ -508,9 +652,10 @@ function ProviderRow({ name, type, status }: { name: string; type: string; statu
 }
 
 function QuickScan({
-  mint, setMint, scanState, onSubmit, onCopy,
+  mint, onMintChange, onUseSample, scanState, result, scanError, onSubmit, onCopy,
 }: {
-  mint: string; setMint: (value: string) => void; scanState: ScanState;
+  mint: string; onMintChange: (value: string) => void; onUseSample: () => void;
+  scanState: ScanState; result: QuickScanResult | null; scanError: string;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void; onCopy: (value: string) => void;
 }) {
   return (
@@ -534,16 +679,17 @@ function QuickScan({
                 id="mint-input"
                 className="mono"
                 value={mint}
-                onChange={(event) => { setMint(event.target.value.trim()); }}
+                onChange={(event) => onMintChange(event.target.value.trim())}
                 placeholder="Paste public Mint address"
                 autoComplete="off"
                 spellCheck={false}
+                aria-invalid={scanState === "invalid"}
                 aria-describedby={scanState === "invalid" ? "mint-error" : "mint-help"}
               />
-              {mint && <button type="button" className="clear-input" onClick={() => setMint("")} aria-label="Clear Mint address">×</button>}
+              {mint && <button type="button" className="clear-input" onClick={() => onMintChange("")} aria-label="Clear Mint address">×</button>}
             </div>
             {scanState === "invalid" ? (
-              <div className="input-error" id="mint-error">Enter a Base58-formatted address between 32 and 44 characters. This checks format only, not on-chain validity.</div>
+              <div className="input-error" id="mint-error" role="alert">Enter a Base58-formatted address between 32 and 44 characters. This checks format only, not on-chain validity.</div>
             ) : (
               <div className="input-help" id="mint-help">Public address only · Format validation does not confirm the Mint exists</div>
             )}
@@ -551,7 +697,7 @@ function QuickScan({
               <button type="submit" className="primary-button" disabled={scanState === "loading"}>
                 {scanState === "loading" ? <><span className="spinner" /> Preparing demo…</> : <><span>⌕</span> Run demo scan</>}
               </button>
-              <button type="button" className="secondary-button" onClick={() => { setMint(demoMint); }}>Use sample address</button>
+              <button type="button" className="secondary-button" onClick={onUseSample}>Use sample address</button>
             </div>
           </form>
           <div className="scan-assurance">
@@ -578,24 +724,35 @@ function QuickScan({
         </aside>
       </div>
       {scanState === "loading" && (
-        <div className="scan-result panel">
+        <div className="scan-result panel" role="status" aria-live="polite" aria-busy="true">
           <div className="scan-result-title"><span className="spinner" /><div><strong>Preparing illustrative result</strong><small>DEMO ONLY · No network request is being made</small></div></div>
           <div className="progress-track"><span /></div>
         </div>
       )}
       {scanState === "complete" && (
-        <div className="scan-result panel">
+        <div className="scan-result panel" role="status" aria-live="polite" aria-busy="false">
           <div className="result-header">
             <div><div className="panel-kicker">ILLUSTRATIVE RESULT <span className="demo-tag">DEMO</span></div><h2>Sample token case</h2></div>
-            <span className="table-status partial">INSUFFICIENT DATA</span>
+            <span className="table-status partial">{result?.status ?? "INSUFFICIENT DATA"}</span>
           </div>
-          <div className="result-mint mono">{mint}<button className="icon-button" onClick={() => onCopy(mint)} aria-label="Copy Mint">⧉</button></div>
+          <div className="result-mint mono">{result?.mintAddress}<button className="icon-button" onClick={() => result && onCopy(result.mintAddress)} aria-label="Copy Mint">⧉</button></div>
           <p className="result-disclaimer">This prototype intentionally returns no invented market or safety findings. A syntactically valid address is not proof that the token exists.</p>
           <div className="result-categories">
-            <div><span>Token identity</span><b className="state-neutral">NOT CHECKED</b></div>
-            <div><span>Market data</span><b className="state-neutral">NO PROVIDER</b></div>
-            <div><span>Risk conclusion</span><b className="state-warning">NOT AVAILABLE</b></div>
+            {result?.categories.map((category) => (
+              <div key={category.id}>
+                <span>{category.label}</span>
+                <b className={category.status === "INSUFFICIENT_DATA" ? "state-warning" : "state-neutral"}>{category.status}</b>
+                <small>{category.message}</small>
+              </div>
+            ))}
           </div>
+          {result?.limitations.map((limitation) => <p className="result-limitation" key={limitation}>{limitation}</p>)}
+        </div>
+      )}
+      {scanState === "failed" && (
+        <div className="scan-result panel input-error" role="alert">
+          <strong>Scan unavailable</strong>
+          <p>{scanError}</p>
         </div>
       )}
     </>

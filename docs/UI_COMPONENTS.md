@@ -9,7 +9,9 @@ The first interface currently defines reusable pieces in `src/App.tsx`:
 - `MarketChart`: lightweight SVG illustration; demo-only.
 - `ActivityRow` and `ProviderRow`: status-aware feed and provider presentation.
 - `QuickScan`: manual input, format feedback, demo-state handling, and evidence limitations.
+- `demoQuickScanService`: typed local adapter; returns no provider observations and can cancel pending demo work.
+- `WatchlistPage`: demo-only search, saved views, filters, sorting, pagination, and temporary alert-preference controls.
 - `EvidenceLine`: category-level investigation state.
 - `PlannedPage`: explicit non-operational state for unimplemented modules.
 
-The application shell includes responsive sidebar navigation, global search/command palette, status labels, and toast feedback. Additional modules should reuse these patterns and be split into dedicated files as the interface grows.
+The application shell includes responsive sidebar navigation, global search/command palette with keyboard focus handling, status labels, and toast feedback. Domain contracts live in `src/domain/intelligence.ts`. Overview and token/scan components remain colocated in `src/App.tsx`; further extraction into page/component modules is an outstanding maintainability task.

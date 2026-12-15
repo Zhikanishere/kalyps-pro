@@ -18,7 +18,9 @@ npm test
 npm run build
 ```
 
-All sample market and token details are fictional demo fixtures. Quick Scan validates address format and displays a demo-only response; it does not query Solana or confirm that an address is a Mint.
+Overview, Token Intelligence, Quick Scan, and Watchlist are frontend demo experiences. All sample market and token details are fictional fixtures. The Watchlist filters, sorting, pagination, and alert-preference switches are local UI state only; no data is saved or refreshed.
+
+Quick Scan validates address format and displays a demo-only response; it does not query Solana or confirm that an address is a Mint. Other navigation destinations remain planned.
 
 KALYPS is read-only. Wallet custody, private keys, signatures, and trade execution are out of scope.
 

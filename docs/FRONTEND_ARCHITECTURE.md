@@ -5,14 +5,17 @@ Status: IN PROGRESS
 ## Current foundation
 
 - React + TypeScript + Vite.
-- `src/App.tsx` contains the first application shell and the initial Overview, Token Intelligence, Quick Scan, and planned-module views.
+- `src/App.tsx` currently coordinates the application shell, page selection, Overview, Token Intelligence, Quick Scan, and planned-module views. `src/pages/WatchlistPage.tsx` contains the interactive demo watchlist; PageHeader is shared from `src/components/`.
 - `src/mintValidation.js` validates Base58 address shape only. It does not verify a token account or Mint on-chain.
+- `src/domain/intelligence.ts` defines typed contracts for evidence, provider observations, freshness, confidence, conflicts, token/market/holder/wallet/developer data, scans, reports, and exitability estimates.
+- `src/domain/watchlist.js` contains clearly labeled fictional data and pure filter/sort logic for the demo watchlist.
+- `src/services/quickScanService.js` implements the typed scan service boundary and its local demo adapter. The demo adapter makes no network calls and returns explicit `INSUFFICIENT_DATA` / `NOT_CONNECTED` states with no evidence.
 - Data shown in the overview and sample token case is fictional, local demo content. The UI explicitly states that no provider is connected.
 - No backend, provider adapter, authentication, browser extension, wallet connection, or live market feed is implemented.
 
 ## Direction
 
-Keep UI components dependent on typed domain data and a service boundary. When real providers are selected, add explicit adapters and contracts; keep source, observation time, freshness, coverage, conflicts, and limitations attached to findings. Keep privileged keys server-side.
+Keep UI components dependent on typed domain data and a service boundary. Replace the demo adapter only after providers and backend contracts are selected; do not invent endpoints. Keep source, observation time, freshness, coverage, conflicts, and limitations attached to findings. Keep privileged keys server-side.
 
 KALYPS remains read-only. Do not add signing, custody, wallet connections, or trade execution. Axiom integration is a later, separately scoped adapter.
 
