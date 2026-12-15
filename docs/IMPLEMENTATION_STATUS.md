@@ -20,6 +20,6 @@ Last updated: 2026-12-15
 | Axiom browser integration | PLANNED | No extension or terminal adapter implemented. |
 | Authentication/backend/production hosting | PLANNED | Not implemented. |
 | Trading, wallet connection, signing, custody | OUT OF SCOPE | KALYPS remains read-only. |
-| Open-source license | PLANNED | No license has been selected; public visibility alone does not grant reuse or redistribution rights. |
+| Source-code license | IMPLEMENTED | Apache-2.0 applies to the source code and documentation; project-name/branding notice is separate. |
 
 Do not promote a row to TESTED or VERIFIED without running the corresponding checks and documenting their actual scope.

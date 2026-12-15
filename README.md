@@ -53,6 +53,8 @@ GitHub Actions runs these checks for pushes to `main` and pull requests.
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change. Keep sample data visibly fictional, avoid inventing provider integrations, and preserve the read-only product boundary.
 
-## License
+## Maintainer and license
 
-No license has been selected for this repository yet. Public visibility alone does not grant permission to reuse, modify, or redistribute the code. A license decision is still required before describing this repository as open source.
+Maintained by **Zero (MAXTECH)** · [X profile](https://x.com/Zerosol0).
+
+Source code and documentation are licensed under [Apache-2.0](LICENSE). The license allows reuse and modification subject to its terms. The **MAXTECH**, **KALYPS**, and **KALYPS Pro** names and associated branding are not licensed for use as another product's brand; see [TRADEMARKS.md](TRADEMARKS.md). This does not prevent others from building similar software under a different name, and it does not claim that the marks are registered.
