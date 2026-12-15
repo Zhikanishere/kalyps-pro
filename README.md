@@ -1,27 +1,58 @@
 # KALYPS Pro
 
-**SEE BEYOND THE TOKEN.**
+**See beyond the token.**
 
-KALYPS Pro is an evidence-first Solana Trading Intelligence product by MAXTECH. This repository currently contains the initial frontend foundation; it is not connected to live market data or provider services.
+KALYPS Pro is an early-stage, read-only frontend for investigating Solana tokens through evidence, source freshness, and explicit limitations. This repository contains a working interface prototype—not a live intelligence service.
+
+> **Current status:** Demo fixtures only. No Solana RPC, market-data provider, backend, authentication, or production hosting is connected. Values shown in the Overview and example token view are fictional and labeled as demo data.
+
+## What works today
+
+- Responsive application shell with keyboard-accessible navigation and command palette.
+- Overview with clearly labeled static demo market fixtures.
+- Quick Scan input with Base58-format validation and cancellable demo flow. It does not confirm that an address is a token mint or fetch on-chain data; the demo adapter reports insufficient data.
+- Watchlist demo with search, filters, sorting, pagination, and temporary, local-only alert preferences.
+- Typed frontend contracts for evidence, freshness, confidence, conflicts, and future API results.
+
+Several navigation destinations are planned placeholders. See [implementation status](docs/IMPLEMENTATION_STATUS.md) for what is and is not implemented.
+
+## Product and safety boundaries
+
+KALYPS is intended to be read-only decision support. This frontend does not connect wallets, request signatures or secrets, custody assets, or execute trades. Do not treat demo values or interface estimates as financial advice or verified token intelligence.
 
 ## Run locally
 
+Requirements: Node.js 22.12 or newer and npm.
+
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-## Verify
+## Verify changes
 
 ```sh
 npm test
 npm run build
 ```
 
-Overview, Token Intelligence, Quick Scan, and Watchlist are frontend demo experiences. All sample market and token details are fictional fixtures. The Watchlist filters, sorting, pagination, and alert-preference switches are local UI state only; no data is saved or refreshed.
+GitHub Actions runs these checks for pushes to `main` and pull requests.
 
-Quick Scan validates address format and displays a demo-only response; it does not query Solana or confirm that an address is a Mint. Other navigation destinations remain planned.
+## Project map
 
-KALYPS is read-only. Wallet custody, private keys, signatures, and trade execution are out of scope.
+| Path | Purpose |
+| --- | --- |
+| `src/App.tsx` | Application shell, Overview, Token Intelligence example, and Quick Scan |
+| `src/pages/WatchlistPage.tsx` | Interactive demo Watchlist |
+| `src/domain/` | Typed product and demo-domain contracts |
+| `src/services/` | Frontend service boundary and local Quick Scan demo adapter |
+| `docs/` | Design system, architecture, component inventory, performance strategy, and implementation status |
+| `tests/` | Node test-runner coverage for address validation, demo scan behavior, and Watchlist logic |
 
-See `docs/` for the design system, frontend architecture, component inventory, performance strategy, and implementation status.
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change. Keep sample data visibly fictional, avoid inventing provider integrations, and preserve the read-only product boundary.
+
+## License
+
+No license has been selected for this repository yet. Public visibility alone does not grant permission to reuse, modify, or redistribute the code. A license decision is still required before describing this repository as open source.

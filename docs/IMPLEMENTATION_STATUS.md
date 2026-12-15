@@ -7,6 +7,7 @@ Last updated: 2026-12-15
 | Area | Status | Notes |
 | --- | --- | --- |
 | React + TypeScript + Vite foundation | TESTED | Strict TypeScript configuration; `npm test` and production build pass. |
+| GitHub Actions CI | IMPLEMENTED | Pushes to `main` and pull requests run `npm ci`, `npm test`, and `npm run build`; remote workflow execution has not yet been verified. |
 | Responsive app shell | TESTED | Mobile navigation manually checked at 320px and 390px with no horizontal overflow; keyboard focus enters/traps/restores correctly and Escape closes it. |
 | Overview | TESTED | Demo-only data; time range changes chart shape, labels, and sample change value. Watchlist link opens its demo workspace; history remains planned. |
 | Token Intelligence | IMPLEMENTED | Example case only; no provider data or unsupported safety score. |
@@ -19,5 +20,6 @@ Last updated: 2026-12-15
 | Axiom browser integration | PLANNED | No extension or terminal adapter implemented. |
 | Authentication/backend/production hosting | PLANNED | Not implemented. |
 | Trading, wallet connection, signing, custody | OUT OF SCOPE | KALYPS remains read-only. |
+| Open-source license | PLANNED | No license has been selected; public visibility alone does not grant reuse or redistribution rights. |
 
 Do not promote a row to TESTED or VERIFIED without running the corresponding checks and documenting their actual scope.
