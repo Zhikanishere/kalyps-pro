@@ -280,7 +280,7 @@ function App() {
             <>
               <div className="workspace-copy">
                 <small>WORKSPACE</small>
-                <strong>MAXTECH / PRIVATE</strong>
+                <strong>MAXTECH / PUBLIC DEMO</strong>
               </div>
               <span className="switch-chevron">⌄</span>
             </>
@@ -343,16 +343,15 @@ function App() {
             </div>
             {!collapsed && <p>Provider connections are not configured.</p>}
           </div>
-          <button className="profile-button" onClick={() => selectPage("Settings")}>
-            <span className="profile-avatar">S</span>
+          <div className="profile-button" aria-label="Public demo workspace. No account is connected.">
+            <span className="profile-avatar" aria-hidden="true">K</span>
             {!collapsed && (
               <span className="profile-copy">
-                <strong>Workspace owner</strong>
-                <small>Private account</small>
+                <strong>Public preview</strong>
+                <small>No account connected</small>
               </span>
             )}
-            {!collapsed && <span className="more-icon">···</span>}
-          </button>
+          </div>
         </div>
       </aside>
 
